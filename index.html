@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AR Occupation Quest - เกมภาษาอังกฤษ ป.6</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Fredoka & Kanit -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&family=Kanit:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- MediaPipe Hands & Camera Utils -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    
+    <!-- Canvas Confetti -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Fredoka', 'Kanit', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+            overflow: hidden;
+            background: linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #4338ca 100%);
+        }
+
+        /* Glassmorphic Cards */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(12px);
+            border: 2px solid rgba(255, 255, 255, 0.4);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.25);
+        }
+
+        .glass-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(8px);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        /* Card Drop Hover state */
+        .drop-target-active {
+            border-color: #3b82f6 !important;
+            transform: scale(1.03);
+            background: rgba(239, 246, 255, 0.95) !important;
+            box-shadow: 0 0 25px rgba(59, 130, 246, 0.6) !important;
+        }
+
+        .drop-target-correct {
+            border-color: #10b981 !important;
+            background: rgba(209, 250, 229, 0.95) !important;
+        }
+
+        .drop-target-wrong {
+            animation: shake 0.4s ease-in-out;
+            border-color: #ef4444 !important;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
+        }
+
+        /* Floating Animation */
+        @keyframes floatSlow {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-8px); }
+        }
+        .animate-float {
+            animation: floatSlow 3s ease-in-out infinite;
+        }
+
+        /* Virtual Hand Cursor */
+        #hand-cursor {
+            pointer-events: none;
+            transition: width 0.15s, height 0.15s, background-color 0.15s;
+            z-index: 100;
+        }
+        
+        #hand-cursor.pinched {
+            transform: translate(-50%, -50%) scale(0.85);
+            background-color: rgba(239, 68, 68, 0.85) !important;
+            border-color: #ffffff !important;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(255,255,255,0.1);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255,255,255,0.3);
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col justify-between relative overflow-hidden text-slate-800">
+
+    <!-- Camera Feed and Gesture Overlay Canvas -->
+    <div class="absolute inset-0 z-0">
+        <!-- Hidden Video Source for MediaPipe -->
+        <video id="webcam-video" class="hidden" playsinline muted></video>
+        
+        <!-- AR Canvas Overlay (Mirrored for natural interaction) -->
+        <canvas id="ar-canvas" class="w-full h-full object-cover transform -scale-x-100 opacity-30 transition-opacity duration-500"></canvas>
+    </div>
+
+    <!-- Virtual Hand Cursor Indicator -->
+    <div id="hand-cursor" class="fixed top-0 left-0 w-10 h-10 rounded-full border-4 border-yellow-400 bg-yellow-400/50 -translate-x-1/2 -translate-y-1/2 hidden flex items-center justify-center shadow-lg pointer-events-none z-50 transition-all duration-75">
+        <div class="w-3 h-3 bg-white rounded-full"></div>
+    </div>
+
+    <!-- Top HUD Bar -->
+    <header class="relative z-10 w-full p-3 md:p-4 flex items-center justify-between glass-panel border-b border-white/20">
+        <!-- Logo / Title -->
+        <div class="flex items-center space-x-3">
+            <div class="bg-gradient-to-tr from-amber-400 to-orange-500 text-white w-10 h-10 md:w-12 md:h-12 rounded-2xl flex items-center justify-center shadow-md font-bold text-xl md:text-2xl">
+                <i class="fa-solid me-0.5 fa-user-astronaut"></i>
+            </div>
+            <div>
+                <h1 class="text-lg md:text-2xl font-bold bg-gradient-to-r from-amber-300 via-orange-400 to-yellow-200 bg-clip-text text-transparent leading-tight">
+                    AR Occupation Quest
+                </h1>
+                <p class="text-xs md:text-sm text-slate-200 font-medium">คำศัพท์อาชีพ ภาษาอังกฤษ (ป.6)</p>
+            </div>
+        </div>
+
+        <!-- Stats Counter -->
+        <div class="flex items-center space-x-2 md:space-x-4">
+            <!-- Round Badge -->
+            <div class="bg-indigo-950/70 border border-indigo-400/40 px-3 py-1.5 rounded-xl flex items-center space-x-2 text-white shadow-inner">
+                <i class="fa-solid fa-layer-group text-indigo-400 text-xs md:text-sm"></i>
+                <span class="text-xs md:text-sm font-semibold">รอบที่ <span id="current-round-text" class="text-amber-300 text-sm md:text-base">1</span>/3</span>
+            </div>
+
+            <!-- Score Badge -->
+            <div class="bg-amber-500/90 text-white px-3 md:px-4 py-1.5 rounded-xl flex items-center space-x-2 shadow-md">
+                <i class="fa-solid fa-star text-yellow-200 text-sm md:text-lg animate-bounce"></i>
+                <span class="font-bold text-sm md:text-lg" id="score-text">0</span>
+            </div>
+
+            <!-- Mode Switch Button -->
+            <button id="camera-toggle-btn" title="เปิด/ปิดกล้องตรวจจับมือ" class="bg-indigo-600 hover:bg-indigo-500 text-white p-2.5 rounded-xl transition shadow-md flex items-center justify-center active:scale-95">
+                <i id="camera-icon" class="fa-solid fa-video text-base md:text-lg"></i>
+            </button>
+            
+            <!-- Audio Toggle Button -->
+            <button id="sound-toggle-btn" title="เปิด/ปิดเสียง" class="bg-slate-700 hover:bg-slate-600 text-white p-2.5 rounded-xl transition shadow-md flex items-center justify-center active:scale-95">
+                <i id="sound-icon" class="fa-solid fa-volume-high text-base md:text-lg"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Interactive Playground Area -->
+    <main class="relative z-10 flex-1 w-full max-w-6xl mx-auto p-3 md:p-6 flex flex-col justify-between items-center gap-4 overflow-y-auto">
+
+        <!-- Status & Gesture Helper Notice -->
+        <div id="gesture-hint-bar" class="w-full bg-slate-950/60 border border-slate-700/60 text-slate-200 px-4 py-2 rounded-2xl text-xs md:text-sm flex items-center justify-between backdrop-blur-md shadow-sm">
+            <div class="flex items-center space-x-2">
+                <span id="hand-status-dot" class="w-3 h-3 rounded-full bg-yellow-400 animate-pulse"></span>
+                <span id="gesture-hint-text" class="font-medium">กำลังเตรียมกล้องตรวจจับมือ... (สามารถใช้เมาส์/นิ้วแตะลากคำศัพท์ได้ด้วย)</span>
+            </div>
+            <div class="hidden sm:flex items-center space-x-3 text-xs text-amber-300 font-semibold">
+                <span><i class="fa-solid fa-hand-pointer mr-1"></i> เล็งนิ้วชี้</span>
+                <span><i class="fa-solid fa-hand-back-fist mr-1"></i> จีบนิ้วเพื่อจับลาก</span>
+            </div>
+        </div>
+
+        <!-- Top Row: Occupation Picture Cards (Drop Zones) -->
+        <section class="w-full grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-5 my-auto" id="target-cards-container">
+            <!-- Dynamic cards will be rendered here by JS -->
+        </section>
+
+        <!-- Bottom Row: Draggable Word Tags -->
+        <section class="w-full glass-panel p-3 md:p-4 rounded-3xl mt-auto shadow-2xl">
+            <div class="text-center text-xs md:text-sm font-semibold text-slate-600 uppercase tracking-wider mb-2 flex items-center justify-center space-x-2">
+                <i class="fa-solid fa-grip-dots text-indigo-500"></i>
+                <span>หยิบป้ายคำศัพท์ภาษาอังกฤษลากไปใส่รูปภาพที่ถูกต้อง</span>
+                <i class="fa-solid fa-grip-dots text-indigo-500"></i>
+            </div>
+            
+            <div class="flex flex-wrap justify-center items-center gap-2 md:gap-4 min-h-[70px] p-2" id="word-tags-container">
+                <!-- Dynamic word tags will be rendered here by JS -->
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Start Game / Instructions Modal Overlay -->
+    <div id="welcome-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+        <div class="glass-card max-w-lg w-full rounded-3xl p-6 md:p-8 text-center border-4 border-amber-400 shadow-2xl relative overflow-hidden animate-float">
+            
+            <!-- Decor Icons -->
+            <div class="absolute -right-6 -top-6 text-amber-200/40 text-8xl pointer-events-none">
+                <i class="fa-solid fa-graduation-cap"></i>
+            </div>
+            
+            <div class="w-20 h-20 bg-gradient-to-tr from-amber-400 to-orange-500 rounded-3xl mx-auto flex items-center justify-center text-white text-4xl shadow-lg mb-4 transform -rotate-6">
+                <i class="fa-solid fa-hand-sparkles"></i>
+            </div>
+
+            <h2 class="text-2xl md:text-3xl font-bold text-slate-800 mb-2">AR Occupation Quest</h2>
+            <p class="text-sm md:text-base text-slate-600 mb-6 font-medium">
+                เรียนรู้คำศัพท์ภาษาอังกฤษ เรื่อง <span class="text-amber-600 font-bold">"อาชีพ (Occupations)"</span> ระดับชั้น ป.6 ด้วยกล้องตรวจจับมือเสมือนจริง AR!
+            </p>
+
+            <!-- Gameplay Steps -->
+            <div class="bg-indigo-50/80 rounded-2xl p-4 text-left space-y-3 mb-6 border border-indigo-100 text-xs md:text-sm">
+                <div class="flex items-start space-x-3">
+                    <div class="bg-indigo-600 text-white w-6 h-6 rounded-full flex items-center justify-center font-bold shrink-0 text-xs">1</div>
+                    <p class="text-slate-700">อนุญาตใช้งานกล้องหน้า หรือใช้<span class="font-semibold text-indigo-700">หน้าจอสัมผัส/เมาส์</span>เล่นได้เช่นกัน</p>
+                </div>
+                <div class="flex items-start space-x-3">
+                    <div class="bg-indigo-600 text-white w-6 h-6 rounded-full flex items-center justify-center font-bold shrink-0 text-xs">2</div>
+                    <p class="text-slate-700">ใช้นิ้วชี้ชี้ป้ายคำศัพท์ภาษาอังกฤษ แล้ว<span class="font-semibold text-indigo-700">จีบนิ้วโป้ง+นิ้วชี้ (Pinch)</span> เพื่อหนีบจับคำศัพท์</p>
+                </div>
+                <div class="flex items-start space-x-3">
+                    <div class="bg-indigo-600 text-white w-6 h-6 rounded-full flex items-center justify-center font-bold shrink-0 text-xs">3</div>
+                    <p class="text-slate-700">ลากไปปล่อยที่รูปภาพอาชีพที่ถูกต้อง ฟังเสียงออกเสียงคำศัพท์สะสมคะแนน!</p>
+                </div>
+            </div>
+
+            <button id="start-game-btn" class="w-full py-4 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white text-lg font-bold rounded-2xl shadow-xl transition-all transform hover:scale-105 active:scale-95 flex items-center justify-center space-x-2">
+                <i class="fa-solid fa-play"></i>
+                <span>เริ่มเล่นเกมเลย!</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Game Complete Score Summary Modal -->
+    <div id="gameover-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md hidden">
+        <div class="glass-card max-w-md w-full rounded-3xl p-6 md:p-8 text-center border-4 border-emerald-400 shadow-2xl relative">
+            
+            <div class="w-20 h-20 bg-emerald-500 rounded-full mx-auto flex items-center justify-center text-white text-4xl shadow-lg mb-3">
+                <i class="fa-solid fa-trophy text-amber-300"></i>
+            </div>
+
+            <h2 class="text-2xl md:text-3xl font-bold text-slate-800 mb-1">ยอดเยี่ยมมาก! 🎉</h2>
+            <p class="text-sm text-slate-500 mb-4">คุณผ่านด่านจับคู่คำศัพท์อาชีพครบถ้วน</p>
+
+            <!-- Star Rating Display -->
+            <div class="flex justify-center space-x-2 text-3xl md:text-4xl mb-4 text-amber-400" id="star-rating">
+                <i class="fa-solid fa-star animate-bounce" style="animation-delay: 0.1s"></i>
+                <i class="fa-solid fa-star animate-bounce" style="animation-delay: 0.2s"></i>
+                <i class="fa-solid fa-star animate-bounce" style="animation-delay: 0.3s"></i>
+            </div>
+
+            <!-- Stats Box -->
+            <div class="bg-slate-100 rounded-2xl p-4 mb-6 space-y-2 text-slate-700">
+                <div class="flex justify-between items-center font-semibold">
+                    <span>คะแนนรวมสุทธิ:</span>
+                    <span id="final-score" class="text-emerald-600 text-xl font-bold">0</span>
+                </div>
+                <div class="flex justify-between items-center text-xs md:text-sm text-slate-500">
+                    <span>ความถูกต้อง:</span>
+                    <span id="final-accuracy">100%</span>
+                </div>
+            </div>
+
+            <!-- Vocabulary Practice List -->
+            <div class="mb-6 text-left">
+                <p class="text-xs font-bold text-slate-500 mb-2 uppercase tracking-wide">ทบทวนคำศัพท์ (แตะเพื่อฟังเสียง):</p>
+                <div class="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-1" id="vocab-review-container">
+                    <!-- Dynamic review list -->
+                </div>
+            </div>
+
+            <button id="restart-game-btn" class="w-full py-3.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-base font-bold rounded-2xl shadow-lg transition transform hover:scale-105 active:scale-95 flex items-center justify-center space-x-2">
+                <i class="fa-solid fa-rotate-right"></i>
+                <span>เล่นใหม่อีกครั้ง</span>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const OCCUPATIONS_DATA = [
+            { id: 'teacher', word: 'Teacher', th: 'ครู', icon: '👩‍🏫', color: 'from-pink-500 to-rose-500' },
+            { id: 'doctor', word: 'Doctor', th: 'หมอ / แพทย์', icon: '👨‍⚕️', color: 'from-cyan-500 to-blue-500' },
+            { id: 'pilot', word: 'Pilot', th: 'นักบิน', icon: '👨‍✈️', color: 'from-blue-600 to-indigo-600' },
+            { id: 'nurse', word: 'Nurse', th: 'พยาบาล', icon: '👩‍⚕️', color: 'from-teal-400 to-emerald-500' },
+            { id: 'chef', word: 'Chef', th: 'พ่อครัว / แม่ครัว', icon: '👨‍🍳', color: 'from-amber-500 to-orange-500' },
+            { id: 'police', word: 'Police Officer', th: 'ตำรวจ', icon: '👮', color: 'from-indigo-600 to-slate-700' },
+            { id: 'firefighter', word: 'Firefighter', th: 'นักดับเพลิง', icon: '👨‍🚒', color: 'from-red-500 to-orange-600' },
+            { id: 'astronaut', word: 'Astronaut', th: 'นักบินอวกาศ', icon: '🧑‍🚀', color: 'from-purple-600 to-indigo-800' },
+            { id: 'engineer', word: 'Engineer', th: 'วิศวกร', icon: '👷', color: 'from-yellow-500 to-amber-600' },
+            { id: 'artist', word: 'Artist', th: 'ศิลปิน', icon: '🎨', color: 'from-fuchsia-500 to-purple-500' },
+            { id: 'farmer', word: 'Farmer', th: 'ชาวนา / เกษตรกร', icon: '👨‍🌾', color: 'from-green-600 to-emerald-700' },
+            { id: 'singer', word: 'Singer', th: 'นักร้อง', icon: '🎤', color: 'from-violet-500 to-purple-600' }
+        ];
+
+        let gameState = {
+            currentRound: 1,
+            maxRounds: 3,
+            cardsPerRound: 4,
+            score: 0,
+            soundEnabled: true,
+            cameraActive: true,
+            handDetected: false,
+            grabbedTag: null,
+            totalAttempts: 0,
+            correctMatches: 0,
+            handPosition: { x: 0, y: 0 },
+            isPinching: false,
+            roundOccupations: []
+        };
+
+        const AudioEngine = {
+            ctx: null,
+            init() {
+                if (!this.ctx) {
+                    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+            },
+            playCorrect() {
+                if (!gameState.soundEnabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(523.25, now); // C5
+                osc.frequency.setValueAtTime(659.25, now + 0.1); // E5
+                osc.frequency.setValueAtTime(783.99, now + 0.2); // G5
+                osc.frequency.setValueAtTime(1046.50, now + 0.3); // C6
+                gain.gain.setValueAtTime(0.3, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.6);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.6);
+            },
+            playWrong() {
+                if (!gameState.soundEnabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(220, now); // A3
+                osc.frequency.setValueAtTime(180, now + 0.15);
+                gain.gain.setValueAtTime(0.3, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.4);
+            },
+            playGrab() {
+                if (!gameState.soundEnabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(400, now);
+                osc.frequency.exponentialRampToValueAtTime(800, now + 0.08);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.08);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.08);
+            },
+            speak(text) {
+                if (!gameState.soundEnabled || !('speechSynthesis' in window)) return;
+                window.speechSynthesis.cancel(); // cancel previous speaking
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'en-US';
+                utterance.rate = 0.9;
+                window.speechSynthesis.speak(utterance);
+            }
+        };
+
+        const webcamVideo = document.getElementById('webcam-video');
+        const arCanvas = document.getElementById('ar-canvas');
+        const ctx = arCanvas.getContext('2d');
+        const handCursor = document.getElementById('hand-cursor');
+        const gestureHintText = document.getElementById('gesture-hint-text');
+        const handStatusDot = document.getElementById('hand-status-dot');
+
+        const cardsContainer = document.getElementById('target-cards-container');
+        const tagsContainer = document.getElementById('word-tags-container');
+        const scoreText = document.getElementById('score-text');
+        const currentRoundText = document.getElementById('current-round-text');
+
+        const welcomeModal = document.getElementById('welcome-modal');
+        const gameoverModal = document.getElementById('gameover-modal');
+
+        function shuffleArray(array) {
+            return [...array].sort(() => Math.random() - 0.5);
+        }
+
+        function startNewRound(roundNumber) {
+            gameState.currentRound = roundNumber;
+            currentRoundText.innerText = roundNumber;
+
+            // Pick 4 unique items for this round
+            const startIdx = (roundNumber - 1) * gameState.cardsPerRound;
+            const roundItems = shuffleArray(OCCUPATIONS_DATA).slice(0, gameState.cardsPerRound);
+            gameState.roundOccupations = roundItems;
+
+            renderPlayground(roundItems);
+        }
+
+        function renderPlayground(items) {
+            // Render Target Image Cards (Drop Zones)
+            cardsContainer.innerHTML = '';
+            items.forEach((item) => {
+                const card = document.createElement('div');
+                card.className = `glass-card rounded-3xl p-3 md:p-4 flex flex-col items-center justify-between border-2 border-white/60 drop-target text-center relative overflow-hidden transition-all duration-300 min-h-[160px] md:min-h-[200px]`;
+                card.dataset.occupationId = item.id;
+
+                card.innerHTML = `
+                    <div class="w-full bg-gradient-to-r ${item.color} rounded-2xl py-3 px-2 text-4xl md:text-6xl mb-2 shadow-inner text-white flex items-center justify-center">
+                        ${item.icon}
+                    </div>
+                    <div class="text-xs md:text-sm font-bold text-slate-700 mb-1">${item.th}</div>
+                    
+                    <!-- Slot placeholder for dropped tag -->
+                    <div class="slot-container w-full h-10 md:h-12 border-2 border-dashed border-slate-300 rounded-xl flex items-center justify-center bg-slate-50/50 mt-1 transition-all">
+                        <span class="text-xs text-slate-400 font-medium font-sans">วางคำศัพท์ที่นี่</span>
+                    </div>
+                `;
+                cardsContainer.appendChild(card);
+            });
+
+            // Render Shuffled Word Tags
+            tagsContainer.innerHTML = '';
+            const shuffledWords = shuffleArray(items);
+            shuffledWords.forEach((item) => {
+                const tag = document.createElement('div');
+                tag.className = `word-tag bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-white font-bold px-4 md:px-6 py-2.5 md:py-3 rounded-2xl shadow-lg cursor-grab active:cursor-grabbing select-none text-sm md:text-base border-2 border-white/80 transition-transform transform hover:scale-105 active:scale-95 flex items-center space-x-2`;
+                tag.dataset.occupationId = item.id;
+                tag.dataset.word = item.word;
+
+                tag.innerHTML = `
+                    <i class="fa-solid fa-volume-high text-amber-200 text-xs cursor-pointer speaker-icon" onclick="event.stopPropagation(); AudioEngine.speak('${item.word}')"></i>
+                    <span>${item.word}</span>
+                `;
+
+                // Add Touch / Mouse Drag Listeners
+                setupTagEvents(tag);
+                tagsContainer.appendChild(tag);
+            });
+        }
+
+        let draggedElement = null;
+        let dragOffset = { x: 0, y: 0 };
+
+        function setupTagEvents(tag) {
+            // Mouse / Touch Start
+            const handleStart = (e) => {
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+                draggedElement = tag;
+                AudioEngine.playGrab();
+                AudioEngine.speak(tag.dataset.word);
+
+                const rect = tag.getBoundingClientRect();
+                dragOffset.x = clientX - rect.left;
+                dragOffset.y = clientY - rect.top;
+
+                tag.style.position = 'fixed';
+                tag.style.zIndex = '1000';
+                tag.style.width = `${rect.width}px`;
+                moveAt(clientX, clientY);
+            };
+
+            tag.addEventListener('mousedown', handleStart);
+            tag.addEventListener('touchstart', handleStart, { passive: false });
+        }
+
+        function moveAt(clientX, clientY) {
+            if (!draggedElement) return;
+            draggedElement.style.left = `${clientX - dragOffset.x}px`;
+            draggedElement.style.top = `${clientY - dragOffset.y}px`;
+
+            // Check hover over drop cards
+            highlightDropCardAt(clientX, clientY);
+        }
+
+        const handleMove = (e) => {
+            if (!draggedElement) return;
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            moveAt(clientX, clientY);
+        };
+
+        const handleEnd = (e) => {
+            if (!draggedElement) return;
+            const clientX = e.changedTouches ? e.changedTouches[0].clientX : e.clientX;
+            const clientY = e.changedTouches ? e.changedTouches[0].clientY : e.clientY;
+
+            // Check Drop Match
+            checkDropMatch(draggedElement, clientX, clientY);
+
+            draggedElement = null;
+        };
+
+        window.addEventListener('mousemove', handleMove);
+        window.addEventListener('touchmove', handleMove, { passive: false });
+        window.addEventListener('mouseup', handleEnd);
+        window.addEventListener('touchend', handleEnd);
+
+        function highlightDropCardAt(x, y) {
+            const dropCards = document.querySelectorAll('.drop-target');
+            dropCards.forEach(card => {
+                const rect = card.getBoundingClientRect();
+                if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+                    card.classList.add('drop-target-active');
+                } else {
+                    card.classList.remove('drop-target-active');
+                }
+            });
+        }
+
+        function checkDropMatch(tagElement, x, y) {
+            const dropCards = document.querySelectorAll('.drop-target');
+            let matched = false;
+
+            gameState.totalAttempts++;
+
+            dropCards.forEach(card => {
+                card.classList.remove('drop-target-active');
+                const rect = card.getBoundingClientRect();
+
+                if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+                    const targetId = card.dataset.occupationId;
+                    const tagId = tagElement.dataset.occupationId;
+
+                    if (targetId === tagId && !card.dataset.completed) {
+                        // CORRECT MATCH!
+                        matched = true;
+                        card.dataset.completed = "true";
+                        card.classList.add('drop-target-correct');
+
+                        // Update slot view
+                        const slot = card.querySelector('.slot-container');
+                        slot.className = "w-full h-10 md:h-12 bg-emerald-500 text-white font-bold rounded-xl flex items-center justify-center text-sm md:text-base shadow-md animate-bounce";
+                        slot.innerHTML = `<i class="fa-solid fa-circle-check mr-2"></i> ${tagElement.dataset.word}`;
+
+                        // Remove word tag
+                        tagElement.remove();
+
+                        // Audio & Score
+                        AudioEngine.playCorrect();
+                        AudioEngine.speak(`Correct! ${tagElement.dataset.word}`);
+                        gameState.score += 100;
+                        gameState.correctMatches++;
+                        scoreText.innerText = gameState.score;
+
+                        // Check if round completed
+                        checkRoundCompletion();
+                    } else if (targetId !== tagId) {
+                        // WRONG MATCH
+                        card.classList.add('drop-target-wrong');
+                        setTimeout(() => card.classList.remove('drop-target-wrong'), 500);
+                        AudioEngine.playWrong();
+                    }
+                }
+            });
+
+            if (!matched) {
+                // Reset tag position back to grid
+                tagElement.style.position = 'static';
+                tagElement.style.zIndex = 'auto';
+                tagElement.style.left = 'auto';
+                tagElement.style.top = 'auto';
+                tagElement.style.width = 'auto';
+            }
+        }
+
+        function checkRoundCompletion() {
+            const remainingTags = tagsContainer.querySelectorAll('.word-tag');
+            if (remainingTags.length === 0) {
+                // Round Finished!
+                setTimeout(() => {
+                    if (gameState.currentRound < gameState.maxRounds) {
+                        startNewRound(gameState.currentRound + 1);
+                    } else {
+                        triggerGameOver();
+                    }
+                }, 1000);
+            }
+        }
+
+        function triggerGameOver() {
+            AudioEngine.speak("Congratulations! You completed all rounds!");
+            
+            // Launch Confetti
+            if (typeof confetti === 'function') {
+                confetti({
+                    particleCount: 120,
+                    spread: 80,
+                    origin: { y: 0.6 }
+                });
+            }
+
+            document.getElementById('final-score').innerText = gameState.score;
+            
+            const accuracy = gameState.totalAttempts > 0 
+                ? Math.round((gameState.correctMatches / gameState.totalAttempts) * 100) 
+                : 100;
+            document.getElementById('final-accuracy').innerText = `${accuracy}%`;
+
+            // Star rating calculation
+            const starContainer = document.getElementById('star-rating');
+            if (accuracy >= 80) {
+                starContainer.innerHTML = '<i class="fa-solid fa-star"></i><i class="fa-solid fa-star"></i><i class="fa-solid fa-star"></i>';
+            } else if (accuracy >= 50) {
+                starContainer.innerHTML = '<i class="fa-solid fa-star"></i><i class="fa-solid fa-star"></i><i class="fa-regular fa-star"></i>';
+            } else {
+                starContainer.innerHTML = '<i class="fa-solid fa-star"></i><i class="fa-regular fa-star"></i><i class="fa-regular fa-star"></i>';
+            }
+
+            // Populate Vocab Review List
+            const reviewContainer = document.getElementById('vocab-review-container');
+            reviewContainer.innerHTML = '';
+            OCCUPATIONS_DATA.forEach(item => {
+                const badge = document.createElement('button');
+                badge.className = "bg-slate-200 hover:bg-amber-200 text-slate-800 text-xs px-2.5 py-1 rounded-lg flex items-center space-x-1 transition";
+                badge.onclick = () => AudioEngine.speak(item.word);
+                badge.innerHTML = `<span>${item.icon} ${item.word}</span> <i class="fa-solid fa-volume-high text-amber-600 text-[10px]"></i>`;
+                reviewContainer.appendChild(badge);
+            });
+
+            gameoverModal.classList.remove('hidden');
+        }
+
+        let hands = null;
+        let camera = null;
+
+        function initMediaPipeHands() {
+            hands = new Hands({
+                locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+            });
+
+            hands.setOptions({
+                maxNumHands: 1,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.65,
+                minTrackingConfidence: 0.65
+            });
+
+            hands.onResults(onHandResults);
+
+            camera = new Camera(webcamVideo, {
+                onFrame: async () => {
+                    if (gameState.cameraActive) {
+                        await hands.send({ image: webcamVideo });
+                    }
+                },
+                width: 640,
+                height: 480
+            });
+
+            camera.start().then(() => {
+                gestureHintText.innerText = "เปิดใช้งานกล้องเรียบร้อย! ชูมือขึ้นมาเพื่อควบคุม";
+                handStatusDot.className = "w-3 h-3 rounded-full bg-emerald-400 animate-pulse";
+            }).catch(err => {
+                console.warn("Camera failed or denied:", err);
+                gestureHintText.innerText = "ไม่พบกล้อง/ปิดกล้องอยู่ - คุณยังคงเล่นผ่านเมาส์หรือระบบสัมผัสได้ปกติ";
+                handStatusDot.className = "w-3 h-3 rounded-full bg-slate-400";
+            });
+        }
+
+        function onHandResults(results) {
+            // Resize canvas to window
+            arCanvas.width = window.innerWidth;
+            arCanvas.height = window.innerHeight;
+            ctx.clearRect(0, 0, arCanvas.width, arCanvas.height);
+
+            // Draw video frame onto background canvas
+            if (results.image) {
+                ctx.save();
+                ctx.drawImage(results.image, 0, 0, arCanvas.width, arCanvas.height);
+                ctx.restore();
+            }
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                gameState.handDetected = true;
+
+                // Index Finger Tip (Landmark 8) & Thumb Tip (Landmark 4)
+                const indexTip = landmarks[8];
+                const thumbTip = landmarks[4];
+
+                // Screen coordinates (Mirrored horizontally for natural webcam interaction)
+                const handX = (1 - indexTip.x) * window.innerWidth;
+                const handY = indexTip.y * window.innerHeight;
+
+                gameState.handPosition = { x: handX, y: handY };
+
+                // Calculate Euclidean distance between Thumb and Index tip for PINCH gesture
+                const dx = indexTip.x - thumbTip.x;
+                const dy = indexTip.y - thumbTip.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+
+                const PINCH_THRESHOLD = 0.06; // Pinch threshold distance
+                const isPinchingNow = distance < PINCH_THRESHOLD;
+
+                // Update Virtual Cursor UI
+                handCursor.classList.remove('hidden');
+                handCursor.style.left = `${handX}px`;
+                handCursor.style.top = `${handY}px`;
+
+                if (isPinchingNow) {
+                    handCursor.classList.add('pinched');
+                    handStatusDot.className = "w-3 h-3 rounded-full bg-red-500 animate-ping";
+                    gestureHintText.innerText = "✊ กำลังหนีบจับคำศัพท์!";
+                } else {
+                    handCursor.classList.remove('pinched');
+                    handStatusDot.className = "w-3 h-3 rounded-full bg-emerald-400";
+                    gestureHintText.innerText = "🖐 เล็งนิ้วชี้ไปที่ป้ายคำศัพท์ แล้วจีบนิ้วเพื่อจับ";
+                }
+
+                // AR Virtual Drag & Drop Logic via Gesture
+                processVirtualHandGesture(handX, handY, isPinchingNow);
+
+            } else {
+                gameState.handDetected = false;
+                handCursor.classList.add('hidden');
+                handStatusDot.className = "w-3 h-3 rounded-full bg-amber-400 animate-pulse";
+            }
+        }
+
+        function processVirtualHandGesture(x, y, isPinching) {
+            if (isPinching && !gameState.isPinching) {
+                // PINCH START -> GRAB
+                gameState.isPinching = true;
+
+                const tags = document.querySelectorAll('.word-tag');
+                tags.forEach(tag => {
+                    const rect = tag.getBoundingClientRect();
+                    if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+                        gameState.grabbedTag = tag;
+                        AudioEngine.playGrab();
+                        AudioEngine.speak(tag.dataset.word);
+                        tag.style.position = 'fixed';
+                        tag.style.zIndex = '1000';
+                    }
+                });
+            } else if (isPinching && gameState.isPinching && gameState.grabbedTag) {
+                // PINCH MOVE -> DRAG
+                const tag = gameState.grabbedTag;
+                tag.style.left = `${x - tag.offsetWidth / 2}px`;
+                tag.style.top = `${y - tag.offsetHeight / 2}px`;
+
+                highlightDropCardAt(x, y);
+            } else if (!isPinching && gameState.isPinching) {
+                // PINCH RELEASE -> DROP
+                gameState.isPinching = false;
+                if (gameState.grabbedTag) {
+                    checkDropMatch(gameState.grabbedTag, x, y);
+                    gameState.grabbedTag = null;
+                }
+            }
+        }
+
+        document.getElementById('start-game-btn').addEventListener('click', () => {
+            AudioEngine.init();
+            welcomeModal.classList.add('hidden');
+            startNewRound(1);
+            initMediaPipeHands();
+        });
+
+        document.getElementById('restart-game-btn').addEventListener('click', () => {
+            gameoverModal.classList.add('hidden');
+            gameState.score = 0;
+            gameState.totalAttempts = 0;
+            gameState.correctMatches = 0;
+            scoreText.innerText = '0';
+            startNewRound(1);
+        });
+
+        // Toggle Audio Button
+        const soundBtn = document.getElementById('sound-toggle-btn');
+        const soundIcon = document.getElementById('sound-icon');
+        soundBtn.addEventListener('click', () => {
+            gameState.soundEnabled = !gameState.soundEnabled;
+            if (gameState.soundEnabled) {
+                soundIcon.className = 'fa-solid fa-volume-high text-base md:text-lg';
+                soundBtn.classList.replace('bg-slate-700', 'bg-indigo-600');
+            } else {
+                soundIcon.className = 'fa-solid fa-volume-xmark text-base md:text-lg';
+                soundBtn.classList.replace('bg-indigo-600', 'bg-slate-700');
+            }
+        });
+
+        // Toggle Camera Button
+        const cameraBtn = document.getElementById('camera-toggle-btn');
+        const cameraIcon = document.getElementById('camera-icon');
+        cameraBtn.addEventListener('click', () => {
+            gameState.cameraActive = !gameState.cameraActive;
+            if (gameState.cameraActive) {
+                cameraIcon.className = 'fa-solid fa-video text-base md:text-lg';
+                arCanvas.style.opacity = '0.3';
+                handCursor.classList.remove('hidden');
+            } else {
+                cameraIcon.className = 'fa-solid fa-video-slash text-base md:text-lg';
+                arCanvas.style.opacity = '0';
+                handCursor.classList.add('hidden');
+                gestureHintText.innerText = "ปิดกล้องตรวจจับมือแล้ว (ใช้งานผ่านการแตะลากบนหน้าจอแทน)";
+            }
+        });
+
+        // Initial Layout Resize Guard
+        window.addEventListener('resize', () => {
+            arCanvas.width = window.innerWidth;
+            arCanvas.height = window.innerHeight;
+        });
+    </script>
+</body>
+</html>
